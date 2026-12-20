@@ -5,6 +5,9 @@ import { checkText } from "@/lib/dfa";
 import { moderateText } from "@/lib/ai-moderation";
 import { allow, getClientIp } from "@/lib/ratelimit";
 
+// 昵称长度上限，与网页端、App 端输入框 maxLength 保持一致。
+const MAX_NAME_LEN = 20;
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -35,8 +38,8 @@ export async function POST(
     visitorId?: string;
     replyToId?: number;
   };
-  const name = (body.name ?? "").trim().slice(0, 20) || null;
-  const content = (body.content ?? "").trim();
+  const name = (typeof body.name === "string" ? body.name : "").trim() || null;
+  const content = (typeof body.content === "string" ? body.content : "").trim();
   const visitorId =
     body.visitorId && /^[a-zA-Z0-9-]{8,64}$/.test(body.visitorId)
       ? body.visitorId
@@ -48,16 +51,26 @@ export async function POST(
   if (content.length > 500) {
     return Response.json({ error: "评论不能超过 500 字" }, { status: 400 });
   }
-
-  const check = await checkText(content);
-  if (check.hit) {
-    return Response.json(
-      { error: `评论包含敏感词：${check.word}` },
-      { status: 400 },
-    );
+  if (name && name.length > MAX_NAME_LEN) {
+    return Response.json({ error: `昵称不能超过 ${MAX_NAME_LEN} 字` }, { status: 400 });
   }
 
-  const ai = await moderateText(content);
+  // 昵称与评论内容一样公开展示，同样过敏感词 + AI 审核。
+  for (const [label, text] of [
+    ["评论", content],
+    ["昵称", name],
+  ] as const) {
+    if (!text) continue;
+    const check = await checkText(text);
+    if (check.hit) {
+      return Response.json(
+        { error: `${label}包含敏感词：${check.word}` },
+        { status: 400 },
+      );
+    }
+  }
+
+  const ai = await moderateText(name ? `昵称：${name}\n评论：${content}` : content);
   if (ai.verdict === "rejected") {
     return Response.json(
       { error: "评论未通过审核", reason: ai.reason },

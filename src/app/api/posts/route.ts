@@ -15,6 +15,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_IMAGES = 9;
+// 署名 / 写给谁 的长度上限，与网页端、App 端输入框 maxLength 保持一致。
+const MAX_NAME_LEN = 20;
+const VISITOR_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
 const MAX_SIZE = 5 * 1024 * 1024;
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.join(process.cwd(), "public", "uploads");
@@ -123,7 +126,9 @@ export async function POST(request: NextRequest) {
   const content = String(form.get("content") ?? "").trim();
   const author = String(form.get("author") ?? "").trim() || null;
   const target = String(form.get("target") ?? "").trim() || null;
-  const visitorId = String(form.get("visitorId") ?? "").trim() || null;
+  const visitorIdRaw = String(form.get("visitorId") ?? "").trim();
+  // 与其他接口一致：visitorId 不合法时视为未提供，不落库。
+  const visitorId = VISITOR_ID_RE.test(visitorIdRaw) ? visitorIdRaw : null;
   const tagRaw = String(form.get("tag") ?? "").trim();
   const tag = isTag(tagRaw) ? tagRaw : null;
   const files = form.getAll("images").filter((f): f is File => f instanceof File && f.size > 0);
@@ -134,19 +139,46 @@ export async function POST(request: NextRequest) {
   if (content.length > 1000) {
     return Response.json({ error: "内容不能超过 1000 字" }, { status: 400 });
   }
+  if (author && author.length > MAX_NAME_LEN) {
+    return Response.json({ error: `署名不能超过 ${MAX_NAME_LEN} 字` }, { status: 400 });
+  }
+  if (target && target.length > MAX_NAME_LEN) {
+    return Response.json({ error: `“写给谁”不能超过 ${MAX_NAME_LEN} 字` }, { status: 400 });
+  }
   if (files.length > MAX_IMAGES) {
     return Response.json({ error: `最多上传 ${MAX_IMAGES} 张图片` }, { status: 400 });
   }
 
-  const check = await checkText(content);
-  if (check.hit) {
-    return Response.json(
-      { error: `内容包含敏感词：${check.word}` },
-      { status: 400 },
-    );
+  // author / target 与正文一样公开展示，必须走同一套敏感词 + AI 审核，
+  // 否则它们就是绕过审核上墙的口子。
+  for (const [label, text] of [
+    ["内容", content],
+    ["写给谁", target],
+    ["署名", author],
+  ] as const) {
+    if (!text) continue;
+    const check = await checkText(text);
+    if (check.hit) {
+      return Response.json(
+        { error: `${label}包含敏感词：${check.word}` },
+        { status: 400 },
+      );
+    }
   }
 
-  const ai = await moderateText(content);
+  // 只有正文时保持原样送审；带 author/target 时一并拼进待审文本，
+  // 任一字段违规（rejected）即整帖拒绝。
+  const moderationText =
+    author || target
+      ? [
+          target ? `写给：${target}` : null,
+          author ? `署名：${author}` : null,
+          `正文：${content}`,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : content;
+  const ai = await moderateText(moderationText);
   if (ai.verdict === "rejected") {
     return Response.json(
       { error: "内容未通过审核", reason: ai.reason },

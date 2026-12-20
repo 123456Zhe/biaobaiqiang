@@ -134,6 +134,7 @@ export default function SubmitPage() {
               type="text"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
+              maxLength={20}
               placeholder="比如：图书馆的那个她"
               disabled={anonymous}
               className="w-full bg-[var(--color-paper-soft)] border border-[var(--color-line)] rounded-[var(--radius-sm)] px-4 py-2.5 text-sm focus:border-[var(--color-vermilion)] outline-none transition-colors disabled:opacity-50"
@@ -145,6 +146,7 @@ export default function SubmitPage() {
               type="text"
               value={author}
               onChange={(e) => setAuthor(e.target.value)}
+              maxLength={20}
               placeholder="留空即匿名"
               disabled={anonymous}
               className="w-full bg-[var(--color-paper-soft)] border border-[var(--color-line)] rounded-[var(--radius-sm)] px-4 py-2.5 text-sm focus:border-[var(--color-vermilion)] outline-none transition-colors disabled:opacity-50"

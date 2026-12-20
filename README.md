@@ -30,6 +30,21 @@ docker compose up -d --build
 
 生产部署务必把应用放在反向代理（Caddy）之后、不要把 3000 端口直接暴露在公网：限流依赖代理注入的 `X-Real-IP` / `X-Forwarded-For` 末跳，直连时请求头可被客户端伪造。
 
+- `docker-compose.yml` 默认只把端口绑定到 `127.0.0.1:3000`，外网无法直连，只能经同机的 Caddy 反代访问。可用 `docker compose config` 确认 `host_ip: 127.0.0.1`。
+- 推荐同时在 `.env` 设置 `TRUSTED_PROXY_SECRET`（强随机值），并让 Caddy 把它带给应用；设置后应用只信任带正确密钥的请求中的 IP 头，即使端口意外暴露，伪造 `X-Real-IP` 也无法绕过限流：
+
+  ```caddyfile
+  你的域名 {
+    reverse_proxy 127.0.0.1:3000 {
+      header_up X-Real-IP {remote_host}
+      header_up X-Proxy-Secret {env.TRUSTED_PROXY_SECRET}
+    }
+  }
+  ```
+
+  （Caddy 进程需能读到同值的 `TRUSTED_PROXY_SECRET` 环境变量，或直接把值写进 Caddyfile。）
+- 确需临时直连调试时，可在本机临时把 `ports` 改成 `"3000:3000"` 并用防火墙限制来源 IP，调试完立即改回；直连期间限流可被伪造请求头绕过。
+
 ## 微信公众号接入
 
 1. 公众平台 → 设置与开发 → 基本配置 → 服务器配置
@@ -97,11 +112,12 @@ android-app/  Expo App 端
 - 视觉：暖朱砂 + 宣纸白，宋体标题，黑体正文，避开常见紫蓝渐变
 - 主页瀑布流：CSS columns 方案轻量；卡片入场 stagger 20ms
 - 审核流程：敏感词命中即拒；AI 审核通过（approved）直接发布，存疑/接口异常（uncertain/error）进 pending 等人工复审，拒绝（rejected）直接打回；后台可通过/拒绝/删除/置顶
-- 反滥用：网页端投稿/点赞/评论各按 IP 限流，10 分钟最多 3 次（IP 取自可信代理注入的 X-Real-IP 或 X-Forwarded-For 末跳）；上传类型白名单 + 5MB 上限
+- 反滥用：网页端投稿/点赞/评论各按 IP 限流，10 分钟最多 3 次（IP 取自可信代理注入的 X-Real-IP 或 X-Forwarded-For 末跳；配置 `TRUSTED_PROXY_SECRET` 后仅信任带正确 `X-Proxy-Secret` 的请求）；上传类型白名单 + 5MB 上限
 
 ## 安全
 
 - 管理员密钥在 `.env`，生产必须配强随机值；缺失、为空或为公开示例值时服务拒绝启动
+- 投稿的正文、署名、“写给谁”与评论的内容、昵称都过敏感词 + AI 审核；署名 / 写给谁 / 昵称限 20 字，正文限 1000 字，评论限 500 字
 - 公开接口只返回展示所需字段，不返回 openId、visitorId 等内部标识
 - 公众号回调验签 `sha1(token, timestamp, nonce)`
 - 访客推送缺 visitorId 时不发送（fail-closed，不广播）；取消推送订阅须校验归属
