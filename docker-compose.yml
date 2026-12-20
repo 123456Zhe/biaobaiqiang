@@ -3,8 +3,11 @@ services:
     build: .
     container_name: biaobaiqiang
     restart: unless-stopped
+    # 只绑定本机回环地址：应用必须经同机反向代理（Caddy）访问，
+    # 不能直接暴露在公网，否则客户端可伪造 X-Real-IP 绕过限流。
+    # 临时直连调试见 README「部署」一节。
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       DATABASE_URL: "file:/app/data/dev.db"
       # 不设公开默认值：未配置时传空串，应用启动校验会直接报错退出，
@@ -17,6 +20,7 @@ services:
       OPENAI_BASE_URL: "${OPENAI_BASE_URL:-}"
       OPENAI_MODEL: "${OPENAI_MODEL:-}"
       OPENAI_VISION_MODEL: "${OPENAI_VISION_MODEL:-}"
+      TRUSTED_PROXY_SECRET: "${TRUSTED_PROXY_SECRET:-}"
     volumes:
       - biaobaiqiang_data:/app/data
       - biaobaiqiang_uploads:/app/public/uploads
