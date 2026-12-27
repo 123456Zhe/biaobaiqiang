@@ -52,6 +52,7 @@
     "minimatch": "^11.0.10",
     "@expo/fingerprint": {
       "glob": "^14.0.6"
-    }
+    },
+    "plist": "^5.0.1"
   }
 }

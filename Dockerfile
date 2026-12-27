@@ -27,6 +27,9 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+# prisma CLI 本体（其唯一依赖 @prisma/engines 已在上面 @prisma 里）：
+# 启动时离线跑 db push，不依赖 npx 联网下载。
+COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 
 RUN mkdir -p /app/public/uploads /app/data
 VOLUME ["/app/data", "/app/public/uploads"]
@@ -35,4 +38,7 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD curl -fs http://localhost:3000/ || exit 1
 
-CMD ["sh", "-c", "if [ ! -f /app/data/dev.db ]; then npx prisma db push --skip-generate --schema=/app/prisma/schema.prisma; fi && node server.js"]
+# 每次启动都同步 schema 到已有库（新库则建库）：已同步时是 no-op；
+# 不加 --accept-data-loss，破坏性变更会让 db push 失败、容器拒绝启动，
+# 而不是带着旧 schema 跑新代码在运行时爆 no such column。
+CMD ["sh", "-c", "node /app/node_modules/prisma/build/index.js db push --skip-generate --schema=/app/prisma/schema.prisma && node server.js"]
